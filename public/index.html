@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SlotWise</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--p:#4f46e5;--bg:#f6f7fb;--t:#1f2937;--m:#6b7280}*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--t)}
+nav{background:#fff;padding:14px 24px;display:flex;gap:12px;align-items:center;box-shadow:0 1px 3px #0001;flex-wrap:wrap}nav b{color:var(--p);font-size:20px;margin-right:auto}
+main{max-width:980px;margin:24px auto;padding:0 16px}.card{background:#fff;border-radius:12px;padding:18px;margin-bottom:16px;box-shadow:0 1px 3px #0001}
+button{background:var(--p);color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer}button.g{background:#e5e7eb;color:var(--t)}button.r{background:#dc2626}
+input,select{padding:8px;border:1px solid #d1d5db;border-radius:8px;margin:4px 4px 4px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat{font-size:26px;font-weight:700}.m{color:var(--m);font-size:13px}.slot{margin:4px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid #eee;font-size:14px}
+#msg{position:fixed;top:12px;right:12px;padding:10px 16px;border-radius:8px;color:#fff;display:none;z-index:9}.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+</style></head><body><div id="msg"></div><nav id="nav"></nav><main id="app"></main>
+<script>
+let U=JSON.parse(localStorage.u||'null'),T=localStorage.t||'',charts=[];
+const $=s=>document.querySelector(s),app=$('#app');
+const fmt=d=>new Date(d).toLocaleString('en-GB',{timeZone:'UTC',dateStyle:'medium',timeStyle:'short'})+' UTC';
+function toast(t,ok=1){const m=$('#msg');m.textContent=t;m.style.background=ok?'#16a34a':'#dc2626';m.style.display='block';setTimeout(()=>m.style.display='none',3000)}
+async function api(p,o={}){const r=await fetch('/api'+p,{...o,headers:{'Content-Type':'application/json',Authorization:'Bearer '+T},body:o.body&&JSON.stringify(o.body)});
+ if(!r.ok){const e=await r.json().catch(()=>({}));toast(e.error||'Error',0);throw e}return r.headers.get('content-type').includes('csv')?r.text():r.json()}
+function nav(){$('#nav').innerHTML='<b>SlotWise</b>'+(U?(U.role==='owner'?'<button class=g onclick=ownerDash()>Dashboard</button><button class=g onclick=services()>Services</button><button class=g onclick=appts()>Appointments</button>':'<button class=g onclick=browse()>Browse</button><button class=g onclick=mine()>My bookings</button>')+`<span class=m>${U.name}</span><button onclick=logout()>Logout</button>`:'<button onclick=login()>Login / Register</button>')}
+function logout(){localStorage.clear();U=null;T='';start()}
+function start(){nav();!U?login():U.role==='owner'?ownerDash():browse()}
+function login(){app.innerHTML=`<div class=card><h2>Welcome to SlotWise</h2><p class=m>Book appointments or manage your business.</p>
+<input id=n placeholder="Name (register only)"><input id=e placeholder=Email><input id=p type=password placeholder=Password>
+<select id=r><option value=customer>I am a customer<option value=owner>I own a business</select><input id=bn placeholder="Business name (owners)"><br>
+<button onclick="auth('login')">Login</button> <button class=g onclick="auth('register')">Register</button>
+<p class=m>Demo: owner@slotwise.demo / customer@slotwise.demo — password123</p></div>`}
+async function auth(k){const b={email:$('#e').value,password:$('#p').value};if(k==='register')Object.assign(b,{name:$('#n').value,role:$('#r').value,business_name:$('#bn').value});
+ const r=await api('/'+k,{method:'POST',body:b});U=r.user;T=r.token;localStorage.u=JSON.stringify(U);localStorage.t=T;start()}
+async function browse(q=''){const bs=await api('/businesses?q='+encodeURIComponent(q));nav();
+ app.innerHTML=`<div class=card><input id=q placeholder="Search business or category" value="${q}"><button onclick="browse($('#q').value)">Search</button></div>`+(bs.length?bs.map(b=>`<div class=card><b>${b.name}</b> <span class=m>${b.category}</span><br><button onclick="biz(${b.id},'${b.name}')">View services</button></div>`).join(''):'<div class=card>No businesses found.</div>')}
+async function biz(id,name){const s=await api(`/businesses/${id}/services`);
+ app.innerHTML=`<div class=card><h2>${name}</h2>${s.map(x=>`<p>${x.name} — ₹${x.price} · ${x.duration_min} min <button onclick="pick(${id},${x.id},'${x.name}')">Book</button></p>`).join('')||'No services yet.'}</div><div id=bk></div>`}
+function pick(b,s,n){$('#bk').innerHTML=`<div class=card><h3>Book ${n}</h3><input type=date id=d min="${new Date().toISOString().slice(0,10)}" onchange="slots(${b},${s})"><div id=sl></div></div>`}
+async function slots(b,s){const l=await api(`/businesses/${b}/slots?date=${$('#d').value}&service_id=${s}`);
+ $('#sl').innerHTML=l.length?l.map(t=>`<button class="g slot" onclick="doBook(${b},${s},'${t}')">${new Date(t).toLocaleTimeString('en-GB',{timeZone:'UTC',hour:'2-digit',minute:'2-digit'})}</button>`).join(''):'<p class=m>No slots available.</p>'}
+async function doBook(b,s,t){try{await api('/appointments',{method:'POST',body:{business_id:b,service_id:s,start:t}});toast('Booking confirmed!');mine()}catch{slots(b,s)}}
+async function mine(){const a=await api('/my-appointments');nav();
+ app.innerHTML='<div class=card><h2>My appointments</h2>'+(a.length?`<table><tr><th>Business<th>Service<th>When<th>Status<th></tr>${a.map(x=>`<tr><td>${x.business}<td>${x.service}<td>${fmt(x.starts_at)}<td>${x.status}<td>${['pending','confirmed'].includes(x.status)&&new Date(x.starts_at)>new Date()?`<button class=r onclick="cancel(${x.id})">Cancel</button> <button class=g onclick="resch(${x.id})">Reschedule</button>`:''}`).join('')}</table>`:'<p class=m>No bookings yet.</p>')+'</div>'}
+async function cancel(i){await api(`/appointments/${i}/cancel`,{method:'POST'});toast('Cancelled');mine()}
+async function resch(i){const s=prompt('New start time (UTC, e.g. 2026-12-20T10:00:00Z). Check free times via Browse first.');if(!s)return;try{await api(`/appointments/${i}/reschedule`,{method:'POST',body:{start:s}});toast('Rescheduled');mine()}catch{}}
+async function ownerDash(f='',t=''){const a=await api(`/owner/analytics?from=${f}&to=${t}`),s=a.summary;nav();charts.forEach(c=>c.destroy());charts=[];
+ app.innerHTML=`<div class=card>From <input type=date id=f value="${f}"> To <input type=date id=t value="${t}"><button onclick="ownerDash($('#f').value,$('#t').value)">Filter</button> <button class=g onclick=csv()>Export CSV</button></div>
+<div class=grid>${[['Total',s.total],['Completed',s.completed],['Pending',s.pending],['Cancelled',s.cancelled],['Revenue','₹'+s.revenue],['Cancel %',s.cancel_pct+'%']].map(x=>`<div class=card><div class=m>${x[0]}</div><div class=stat>${x[1]}</div></div>`).join('')}</div>
+<div class=charts>${['monthly:Monthly bookings','services:Popular services','days:Busiest days','hours:Busiest time slots','top_customers:Top customers'].map(x=>`<div class=card><b>${x.split(':')[1]}</b><canvas id=c_${x.split(':')[0]}></canvas></div>`).join('')}</div>`;
+ ['monthly','services','days','hours','top_customers'].forEach(k=>charts.push(new Chart($('#c_'+k),{type:k==='monthly'?'line':'bar',data:{labels:a[k].map(x=>x.label),datasets:[{data:a[k].map(x=>x.value),backgroundColor:'#4f46e5',borderColor:'#4f46e5'}]},options:{plugins:{legend:{display:false}}}})))}
+async function csv(){const t=await api('/owner/export.csv'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download='appointments.csv';a.click()}
+async function services(){const s=await api('/owner/services');nav();
+ app.innerHTML=`<div class=card><h2>Services</h2><table><tr><th>Name<th>Price<th>Min<th></tr>${s.map(x=>`<tr><td><input id=n${x.id} value="${x.name}"><td><input id=p${x.id} type=number value=${x.price} style=width:80px><td><input id=d${x.id} type=number value=${x.duration_min} style=width:70px><td><button onclick=upd(${x.id})>Save</button> <button class=r onclick=del(${x.id})>Delete</button>`).join('')}</table></div>
+<div class=card><h3>Add service</h3><input id=nn placeholder=Name><input id=np type=number placeholder=Price><input id=nd type=number placeholder=Minutes><button onclick=add()>Add</button></div>
+<div class=card><h3>Working hours</h3><input id=oh type=number placeholder="Open (e.g. 9)"><input id=ch type=number placeholder="Close (e.g. 17)"><button onclick=hours()>Save hours</button> <span class=m>(times in UTC)</span></div>`}
+async function add(){await api('/owner/services',{method:'POST',body:{name:$('#nn').value,price:+$('#np').value,duration_min:+$('#nd').value}});toast('Added');services()}
+async function upd(i){await api('/owner/services/'+i,{method:'PUT',body:{name:$('#n'+i).value,price:+$('#p'+i).value,duration_min:+$('#d'+i).value}});toast('Saved')}
+async function del(i){try{await api('/owner/services/'+i,{method:'DELETE'});services()}catch{}}
+async function hours(){await api('/owner/hours',{method:'PUT',body:{open_hour:+$('#oh').value,close_hour:+$('#ch').value}});toast('Hours saved')}
+async function appts(st=''){const a=await api('/owner/appointments?status='+st);nav();
+ app.innerHTML=`<div class=card><h2>Appointments</h2><select onchange="appts(this.value)">${['','pending','confirmed','completed','cancelled'].map(x=>`<option value="${x}" ${x==st?'selected':''}>${x||'All statuses'}`).join('')}</select>
+<table><tr><th>Customer<th>Service<th>When<th>Status<th></tr>${a.map(x=>`<tr><td>${x.customer}<br><span class=m>${x.email}</span><td>${x.service}<td>${fmt(x.starts_at)}<td>${x.status}<td>${['confirmed','completed','cancelled'].filter(y=>y!==x.status).map(y=>`<button class=g onclick="setSt(${x.id},'${y}')">${y}</button>`).join(' ')}`).join('')}</table></div>`}
+async function setSt(i,s){await api(`/owner/appointments/${i}/status`,{method:'POST',body:{status:s}});appts()}
+start();
+</script></body></html>
